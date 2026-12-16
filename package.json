@@ -7,7 +7,8 @@
   "scripts": {
     "start:mcp": "node servidor-mcp/src/server.js",
     "start:agente": "node agente/src/server.js",
-    "check": "node --check servidor-mcp/src/server.js && node --check agente/src/server.js",
+    "check": "node --check servidor-mcp/src/server.js && node --check servidor-mcp/src/tools.js && node --check agente/src/server.js && node --check agente/src/bridge.js",
+    "test": "node --test tests/unit.mjs && node tests/restart.mjs",
     "test:restart": "node tests/restart.mjs"
   },
   "dependencies": {
