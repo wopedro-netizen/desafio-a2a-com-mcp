@@ -1,0 +1,16 @@
+{
+  "name": "desafio-a2a-com-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start:mcp": "node servidor-mcp/src/server.js",
+    "start:agente": "node agente/src/server.js",
+    "check": "node --check servidor-mcp/src/server.js && node --check agente/src/server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "zod": "4.2.0"
+  }
+}
