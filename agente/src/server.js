@@ -8,6 +8,7 @@ const mcp = new McpClient(process.env.MCP_URL || 'http://localhost:7301/mcp');
 const tasks = new Map();
 const pauses = new Map();
 const terminal = new Set(['TASK_STATE_COMPLETED', 'TASK_STATE_CANCELED', 'TASK_STATE_FAILED']);
+let policyVersion;
 const id = (prefix) => `${prefix}-${crypto.randomBytes(8).toString('hex')}`;
 const now = () => new Date().toISOString();
 
@@ -26,15 +27,15 @@ const elicitation = (result) => {
   return { key, options: field.enum || (field.const ? [field.const] : []) };
 };
 
-function pause(task, result, args) {
+function pause(task, result, args, traceparent) {
   const request = elicitation(result);
   if (!request.key || !request.options.length || !result.requestState) return fail(task, 'Resposta input_required invalida');
-  pauses.set(task.id, { ...request, args, requestState: result.requestState });
+  pauses.set(task.id, { ...request, args, requestState: result.requestState, traceparent });
   return setStatus(task, 'TASK_STATE_INPUT_REQUIRED', `alternativas: ${request.options.join(', ')}`);
 }
 function complete(task, result) {
   const value = result.structuredContent;
-  task.artifacts.push({ artifactId: id('artifact'), name: 'reserva', parts: [{ text: JSON.stringify({ reserva: value.reserva, sala: value.sala, inicio: value.inicio, fim: value.fim, responsavel: value.responsavel, politica: value.politica }) }] });
+  task.artifacts.push({ artifactId: id('artifact'), name: 'reserva', parts: [{ text: JSON.stringify({ reserva: value.reserva, sala: value.sala, inicio: value.inicio, fim: value.fim, responsavel: value.responsavel, politica: policyVersion }) }] });
   pauses.delete(task.id);
   return setStatus(task, 'TASK_STATE_COMPLETED', `Reserva ${value.reserva} confirmada.`);
 }
@@ -42,7 +43,7 @@ async function start(task, args, traceparent) {
   setStatus(task, 'TASK_STATE_WORKING');
   try {
     const result = await mcp.call('reservar_sala', args, { traceparent });
-    if (result.resultType === 'input_required') return pause(task, result, args);
+    if (result.resultType === 'input_required') return pause(task, result, args, traceparent);
     if (result.isError) return fail(task, resultText(result));
     return complete(task, result);
   } catch (error) { return fail(task, error.message); }
@@ -53,10 +54,11 @@ async function resume(task, choice, traceparent) {
   if (choice !== 'recusar' && !pending.options.includes(choice)) return setStatus(task, 'TASK_STATE_INPUT_REQUIRED', `alternativas: ${pending.options.join(', ')}`);
   const response = choice === 'recusar' ? { action: 'decline' } : { action: 'accept', content: { sala: choice } };
   try {
-    const result = await mcp.call('reservar_sala', pending.args, { inputResponses: { [pending.key]: response }, requestState: pending.requestState, traceparent });
+    const taskTraceparent = traceparent || pending.traceparent;
+    const result = await mcp.call('reservar_sala', pending.args, { inputResponses: { [pending.key]: response }, requestState: pending.requestState, traceparent: taskTraceparent });
     if (result.isError) return fail(task, resultText(result));
     if (choice === 'recusar') { pauses.delete(task.id); return setStatus(task, 'TASK_STATE_CANCELED', 'Reserva recusada.'); }
-    if (result.resultType === 'input_required') return pause(task, result, pending.args);
+    if (result.resultType === 'input_required') return pause(task, result, pending.args, taskTraceparent);
     return complete(task, result);
   } catch (error) { return fail(task, error.message); }
 }
@@ -88,7 +90,8 @@ let discovery;
 for (let attempt = 0; attempt < 60; attempt++) { try { discovery = await mcp.tools(); break; } catch { await new Promise((resolve) => setTimeout(resolve, 250)); } }
 if (!(discovery?.tools || []).some((tool) => tool.name === 'reservar_sala')) throw new Error('Tool reservar_sala nao descoberta');
 const resource = await mcp.resource('politica://uso');
-if (!/^versao:\s*\S+/m.test(resource.contents?.[0]?.text || '')) throw new Error('Politica invalida');
+policyVersion = /^versao:\s*(\S+)/m.exec(resource.contents?.[0]?.text || '')?.[1];
+if (!policyVersion) throw new Error('Politica invalida');
 
 http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/.well-known/agent-card.json') return json(res, 200, card);

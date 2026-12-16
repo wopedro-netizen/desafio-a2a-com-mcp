@@ -27,6 +27,12 @@ Em um terceiro terminal, com os processos recém-iniciados:
 python3 validador/validar.py --agente http://localhost:7300 --mcp http://localhost:7301
 ```
 
+Teste adicional de continuidade do `requestState` após reinício do MCP:
+
+```bash
+npm run test:restart
+```
+
 ## Onde a ponte acontece
 
 Em `agente/src/server.js`, `start()` converte o `input_required` do MCP em `TASK_STATE_INPUT_REQUIRED` por meio de `pause()`, que associa à Task o `requestState`, a chave e as alternativas. Na continuação, `resume()` envia o mesmo estado opaco e a mesma chave em `inputResponses`; o cliente MCP gera um novo id JSON-RPC. O agente nunca interpreta nem expõe o estado selado.
@@ -35,7 +41,9 @@ Em `agente/src/server.js`, `start()` converte o `input_required` do MCP em `TASK
 
 - Node.js com `@modelcontextprotocol/server` 2.5.0 e Zod 4.2.0.
 - O codec oficial protege o `requestState` com `REQUEST_STATE_SECRET`; validade de 600 segundos.
-- O pedido original e as alternativas ficam no estado selado, permitindo retry após reinício do MCP com o mesmo segredo.
+- O pedido original e as alternativas ficam no estado selado, permitindo retry após reinício do MCP com o mesmo segredo; esse cenário é coberto por `tests/restart.mjs`.
+- O agente extrai a versão de `politica://uso` e usa esse valor no artifact final.
+- O trace da Task é preservado na pausa e reutilizado no retry quando a continuação não repete o header.
 - Tasks e pausas A2A ficam em mapas independentes em memória.
 - Reservas ficam em memória no servidor MCP.
 - Não há LLM, banco, sessão de protocolo, streaming ou deploy.
@@ -43,7 +51,7 @@ Em `agente/src/server.js`, `start()` converte o `input_required` do MCP em `TASK
 ## Saída do validador
 
 ```text
-trace-id desta execucao: 8981a0ec4347a4c28d5829ad2ed5c2ae
+trace-id desta execucao: 3a0628b1ded5d13e50721bc8c7f6931c
 procure esse valor no stderr do servidor MCP para conferir a propagacao do traceparent.
 
 PASS 01 tools/list traz as tres tools
